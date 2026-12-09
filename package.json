@@ -1,0 +1,12 @@
+{
+	"name": "rnd-clawback-mcp",
+	"private": true,
+	"type": "module",
+	"description": "연구비 환수 위험 찾기 — 국가R&D 연구비 지출 점검 MCP 서버(과기정통부 고시 제2026-38호)",
+	"engines": { "node": ">=24" },
+	"scripts": { "start": "node src/node-server.ts" },
+	"dependencies": {
+		"@modelcontextprotocol/server": "^2.4.0",
+		"zod": "^4.6.7"
+	}
+}
