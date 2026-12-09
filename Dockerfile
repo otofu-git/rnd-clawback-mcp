@@ -18,5 +18,6 @@ COPY src ./src
 COPY data ./data
 ENV NODE_ENV=production
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8000/health >/dev/null || exit 1
 USER node
 CMD ["node", "src/node-server.ts"]
