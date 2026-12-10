@@ -341,8 +341,8 @@ const GRAD = new RegExp(String.raw`졸업(?:일|\s*예정일?)?\s*[:：]?\s*${DA
 const ROLE_LABEL = String.raw`(?:학생|연구원|연구자|직원|박사과정|석사과정|학사과정|석사|박사|학사|포닥|박사후\s*연구원)`;
 const PERSON: [RegExp, (m: RegExpExecArray) => string][] = [
 	[/(?:지급처|수령인|대상|받는\s*사람)\s*[:：]\s*([^\s,|]+)/, (m) => m[1]],
-	[new RegExp(String.raw`${ROLE_LABEL}\s*([A-Z])(?![A-Za-z])`), (m) => m[1]],
-	[new RegExp(String.raw`${ROLE_LABEL}\s*(\d{1,2})(?![\d월명인%만천원.,])`), (m) => m[1]],
+	[new RegExp(String.raw`(${ROLE_LABEL})\s*([A-Z])(?![A-Za-z])`), (m) => roleKey(m[1]) + m[2]],
+	[new RegExp(String.raw`(${ROLE_LABEL})\s*(\d{1,2})(?![\d월명인%만천원.,])`), (m) => roleKey(m[1]) + m[2]],
 	[/([가-힣][O○●*＊ＯXx]{1,2})(?![가-힣A-Za-z])/, (m) => m[1]],
 ];
 const ROLES: [RegExp, Role][] = [
@@ -359,6 +359,16 @@ const LEVELS: [RegExp, StudentLevel][] = [
 	[/석사/, "석사"],
 	[/학사|학부생|학부\s*연구생|학부\s*과정/, "학사"],
 ];
+
+/** 같은 사람끼리 묶는 열쇠의 신분 부분: '석사과정 A'와 '석사A'는 같고, '석사A'와 '연구원A'는 다른 사람으로 본다 */
+function roleKey(label: string): string {
+	const l = label.replace(/\s+/g, "");
+	if (/박사후|포닥/.test(l)) return "포닥";
+	if (/박사/.test(l)) return "박사";
+	if (/석사/.test(l)) return "석사";
+	if (/학사/.test(l)) return "학사";
+	return l;
+}
 
 function readPerson(raw: string): { person?: string; personKey?: string } {
 	for (const [re, key] of PERSON) {
@@ -412,7 +422,7 @@ export function positive(raw: string): string {
 		.replace(/(?:[가-힣A-Za-z0-9]+\s+)?[가-힣]+지\s*(?:않음|않았|않는|않습니다|않고|않아)/g, " ")
 		.replace(/[가-힣A-Za-z0-9·]+\s*(?:은|는|이|가)?\s*(?:아님|아닌\s*것|아니고|아니며|아니에요|아닙니다|없음|없고|없으며|없이|없었|없습니다|안\s*함|안\s*했|X(?![A-Za-z]))/g, " ");
 }
-const ALCOHOL_EXCEPT = /맥주\s*효모|무알코올|논알코올/g;
+const ALCOHOL_EXCEPT = /맥주\s*효모|무알코올|논알코올|양주\s*(?:시|군|역|캠퍼스|지역)|소주제|와인\s*(?:색|빛|레드)|나이트\s*(?:비전|모드|스코프|쉬프트|시프트)|클럽\s*(?:하우스|활동|운영)|비주류/g;
 
 export function parseRow(raw: string, no: number, project: Project = {}): Row {
 	const pos = positive(raw);

@@ -8,7 +8,8 @@ import lawJson from "../../data/rnd/law-articles.json" with { type: "json" };
 import { CATEGORIES, CATEGORY_RULESET, parseInput } from "./parse.ts";
 import { crossFindings, dayName, judgeRow, RULE_LIST, RULE_WEIGHT } from "./rules.ts";
 import { findRulings, oneLine, type FindOpts, type Ruling } from "./precedents.ts";
-import type { Action, CheckResult, ChecklistItem, Project, RowResult, Verdict } from "./types.ts";
+import type { Action, CheckResult, ChecklistItem, Project, QuestionHits, RowResult, Verdict } from "./types.ts";
+import { searchRules as searchRulesFn, SHOW_MIN_MATCH } from "./search.ts";
 
 export type * from "./types.ts";
 export { findRulings, tokenize } from "./precedents.ts";
@@ -130,6 +131,46 @@ function evidenceChecklist(results: RowResult[]): ChecklistItem[] {
 
 const RELATIVE_DATE = /어제|그제|그저께|오늘|내일|모레|지난\s*(?:주|달|번)|이번\s*(?:주|달)|저번\s*(?:주|달)|다음\s*(?:주|달)|지난주|지난달|이번주|이번달|다음주|다음달|며칠\s*전|일주일\s*전|엊그제/;
 
+/** IRIS 목록의 날짜는 질의 등록일이다(답변일은 공개되지 않음). */
+const irisSource = (src: string) => src.replace(/^IRIS (\d{4}-\d{2}-\d{2}) /, "IRIS 조문해석 공식 답변(질의 $1) ");
+
+/** 질문과 가까운 공식 해석 3건·조문 3건(일치율이 낮은 것은 뺀다). 하나도 없으면 undefined. */
+export function answerQuestions(query: string): QuestionHits | undefined {
+	const r = searchRulesFn(query, 3, 3);
+	const rulings = r.rulings.filter((h) => h.match >= SHOW_MIN_MATCH).map((h) => ({
+		source: irisSource(h.doc.source ?? ""), expect: h.doc.expect ?? "", article: h.doc.article, basis: h.doc.basis ?? "", stale: h.doc.stale, match: Math.round(h.match * 100) / 100,
+	}));
+	const articles = r.articles.filter((h) => h.match >= SHOW_MIN_MATCH).map((h) => ({
+		label: h.doc.label ?? "", title: h.doc.artTitle ?? "", cite: h.doc.cite ?? "", excerpt: oneLine(h.doc.excerpt ?? h.doc.content ?? "", 110), match: Math.round(h.match * 100) / 100,
+	}));
+	return rulings.length || articles.length ? { rulings, articles } : undefined;
+}
+
+function questionDisplay(questions: string[], a: QuestionHits, cancelledN: number): string {
+	const lines = [
+		`**[${AGENT_NAME}] 질문과 가까운 공식 해석과 조문입니다** (아래 설명에서 AI가 답합니다)`,
+		"",
+		"**질문**",
+		...questions.map((q) => `- ${q}`),
+	];
+	if (a.rulings.length) {
+		lines.push("", "**비슷한 공식 해석** (일치율 순 · 사안이 같다는 뜻은 아닙니다)");
+		a.rulings.forEach((h, i) => lines.push(`${i + 1}. ${h.source} · 결론: ${h.expect}${h.article ? ` · 근거 ${h.article}` : ""}${h.stale ? " · 답변 당시 규정(현행과 다를 수 있음)" : ""}`, `   ${h.basis}`));
+	}
+	if (a.articles.length) {
+		lines.push("", "**관련 조문**");
+		a.articles.forEach((h, i) => lines.push(`${i + 1}. ${h.label}(${h.title}): ${h.excerpt}`));
+	}
+	lines.push(
+		"",
+		...(cancelledN ? [`취소·환불 전표로 보이는 ${cancelledN}줄은 사용이 아니라서 점검하지 않았습니다.`] : []),
+		"지출 내역을 함께 넣으면 건마다 판정합니다. 한 줄에 한 건씩 날짜·적요·금액·결제수단을 적고, 첫 줄에 과제 종료일과 기관 유형을 적으세요.",
+		"",
+		`규칙판: ${RULESET}`,
+	);
+	return lines.join("\n");
+}
+
 export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise<CheckResult> {
 	const { project, rows, questions, cancelled, unclear } = parseInput(text ?? "");
 	const counts: Record<Verdict, number> = { "불인정": 0, "확인 필요": 0, "인정 가능": 0 };
@@ -137,6 +178,14 @@ export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise
 	const uBlock = unclear.length ? ["", "**지출로 읽기 어려운 줄** (날짜·적요·결제수단이 없어 판정하지 않았습니다)", ...unclear.map((u) => `- ${u}`)] : [];
 	const qBlock = questions.length ? ["", "**질문이 있는 줄** (아래 설명에서 답합니다)", ...questions.map((q) => `- ${q}`)] : [];
 	if (!rows.length) {
+		// 질문만 들어오면(지출 줄 없음) 질문과 가까운 공식 해석·조문을 먼저 보여 준다. 답은 아래 설명에서 AI가 쓴다.
+		const answers = questions.length && !unclear.length ? answerQuestions(questions.join(" ")) : undefined;
+		if (answers) {
+			return {
+				kind: "need_input", project, rows: [], notes: [], counts, disallowedAmount: 0, questions, cancelled, unclear, answers,
+				display: questionDisplay(questions, answers, cancelled.length),
+			};
+		}
 		return {
 			kind: "need_input", project, rows: [], notes: [], counts, disallowedAmount: 0, questions, cancelled, unclear,
 			display: [

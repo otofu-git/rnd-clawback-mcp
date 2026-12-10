@@ -182,6 +182,13 @@ const laborRules: Rule[] = [
 		todo: "근로계약을 맺었다면 '근로계약'을 적어 다시 넣으세요.",
 	} : undefined,
 
+	// 제40조 제1항(대학은 제49조 준용): 학생인건비는 계상률에 따라 계상 — 참여율 0%면 줄 근거가 없다
+	(r, p) => r.group === "학생인건비" && r.rate === 0 && (r.amount ?? 0) > 0 && !/4대\s*보험|사대보험|기관\s*부담금|퇴직|회수|반납/.test(r.raw) ? {
+		rule: "STUDENT_ZERO", verdict: "확인 필요", article: p.orgType === "대학" ? "제49조(제40조 제1항 준용)" : "제40조 제1항",
+		reason: `참여율(학생인건비계상률)이 0%인데 ${won(r.amount!)}이 나갔습니다. 학생인건비는 계상률에 따라 계상하므로 0%면 지급할 근거가 없습니다.`,
+		todo: "연구참여확약서의 그 달 계상률을 확인하세요. 0%가 맞다면 지급액을 회수해야 합니다.",
+	} : undefined,
+
 	// 제40조 제4항·제10항(대학은 제49조 준용): 학위과정별 최저 기준
 	(r, p) => {
 		if (r.group !== "학생인건비" || !r.amount || !r.studentLevel || r.studentLevel === "통합") return undefined;
@@ -243,6 +250,20 @@ const laborRules: Rule[] = [
 			reason: `총인건비계상률(총 참여율)은 ${lim.unit} ${lim.limit}%를 넘지 않게 관리해야 합니다. 적어 준 값은 ${r.totalRate}%로 ${Math.round((r.totalRate - lim.limit) * 10) / 10}%p 넘습니다.`,
 			todo: "넘는 몫은 인정되지 않을 수 있습니다. 총인건비계상률은 지급 기관과 상관없이 인건비계상률·학생인건비계상률·지급률·미지급인건비계상률을 모두 더한 값입니다.",
 			ref: "IRIS 조문해석 공식 답변(질의 2025-10-29) '학생인건비 월별 총인건비계상률 100퍼센트 초과에 타기관 과제 참여율 포함 여부'",
+		};
+	},
+
+	// 제26조 제6항: 계상액은 없고 한 사람 몫 비율만 적은 경우(예: '400만원(80%)')
+	(r) => {
+		if (r.group !== "연구수당" || r.allowanceBase) return undefined;
+		const m = /(?:계상\s*(?:액|금액)?\s*(?:의|중)?\s*|\(\s*|몫\s*|비율\s*)(\d{2,3}(?:\.\d+)?)\s*%/.exec(r.raw);
+		const share = m ? Number(m[1]) : NaN;
+		if (!(share > 70 && share <= 100) || /단독|혼자|참여\s*연구자\s*1\s*명|수정\s*인건비/.test(r.raw)) return undefined;
+		return {
+			rule: "ALLOWANCE_70", verdict: "확인 필요", article: "제26조 제6항",
+			reason: `한 사람에게 연구수당 계상액의 ${share}%를 줬습니다. 참여연구자가 2명 이상이면 한 사람에게 계상액의 70%를 넘게 줄 수 없습니다.`,
+			todo: "참여연구자가 혼자였다면 '단독'이라고 적어 다시 넣으세요. 2명 이상이면 한 사람 몫을 계상액의 70% 이하로 맞추세요.",
+			ref: "IRIS 조문해석 공식 답변(질의 2025-04-14) '2인이상 참여연구원의 연구수당 계상액 70퍼센트 초과 지급 불가의 경우 단계기간 여부'",
 		};
 	},
 
@@ -719,6 +740,7 @@ const laborRules: Rule[] = [
 // ── 리뷰(gemini-neon)에서 나온 판정 구멍 ──
 /** 규칙 심각도 — 클수록 중대하다. 한 줄에 불인정이 여럿일 때 '먼저 할 일'로 올릴 대표 사유를 고르는 데 쓴다. 없는 규칙은 0. */
 export const RULE_WEIGHT: Record<string, number> = {
+	NO_END: 50, STUDENT_ZERO: 55,
 	LABOR_CLAWBACK: 100, STUDENT_ACCOUNT: 95, DUAL_PAY: 90, DUPLICATE: 90, UNPAID_LABOR: 85, STUDENT_CONFIRM: 85, STUDENT_RETRO: 85,
 	RATE_SINGLE: 80, RATE_OVER: 80, RATE_SUM: 80, STUDENT_TOTAL: 80, LABOR_SALARY_CAP: 75, LABOR_CASH: 75, LABOR_PROFIT_CASH: 75, LABOR_SUPPORT: 75, SUPPORT_SPLIT: 75, INSURANCE_SOURCE: 70,
 	LABOR_UNREGISTERED: 70, LABOR_MONTH: 70, STUDENT_GRAD: 70, STUDENT_STATUS: 70, STUDENT_ORG: 60, STUDENT_MIN: 60, STUDENT_MIN10: 60, STUDENT_INSURANCE: 60,
@@ -1109,6 +1131,19 @@ const rules: Rule[] = [
 			reason: `${cloud ? "정액제 클라우드" : "소프트웨어"} 사용계약은 과제 종료일 2개월 전(${limit})까지 체결해야 합니다. ${r.contractDate ? "계약일" : "계약일이 없어 지출일"} ${basis}로 늦습니다.`,
 			todo: `계약을 더 일찍 했다면 '계약 날짜'를 적어 다시 넣으세요. 단계로 나뉜 과제는 그 단계의 종료일이 기준입니다. 법 제4조 사업이거나 재난 등으로 인정받은 경우는 기한이 다릅니다(제9항 제1·2호).`,
 			ref: "IRIS 조문해석 공식 답변(질의 2025-06-24) '소프트웨어 사용계약기간 … 단계로 구분된 경우 연구개발기간 기준'",
+		};
+	},
+
+	// 과제 종료일을 모르면 '종료 2개월 전' 기한(소프트웨어·정액 클라우드·장비)을 판정할 수 없다 → 통과로 두지 않는다
+	(r, p) => {
+		if (p.endDate || r.indirect) return undefined;
+		const sw = r.category === "소프트웨어 활용비" || (r.category === "클라우드컴퓨팅서비스 활용비" && /정액|구독|연간|약정|월정액/.test(r.raw));
+		const equip = r.category === "연구시설·장비비" && !/유지\s*보수|수리|교체\s*부품|사용료|이용료/.test(r.raw);
+		if (!sw && !equip) return undefined;
+		return {
+			rule: "NO_END", verdict: "확인 필요", article: sw ? "제25조 제9항" : "제23조 제6항 제4호",
+			reason: `${sw ? "소프트웨어·정액제 클라우드 사용계약" : "연구시설·장비 구입·설치"}은 과제 종료일 2개월 전까지 마쳐야 합니다. 과제 종료일을 몰라 이 기한을 판정하지 못했습니다.`,
+			todo: "첫 줄에 '과제 종료 2026-12-31, 대학'처럼 과제 종료일과 기관 유형을 적어 다시 넣으세요.",
 		};
 	},
 
@@ -1526,13 +1561,22 @@ export function crossFindings(rows: Row[], p: Project): Map<number, Finding[]> {
 		reason: `같은 승인번호(${no})가 ${rs.map((x) => x.no).join("·")}번 줄에 두 번 이상 있습니다. 같은 비용을 두 번 계상할 수 없습니다.`,
 		todo: "부분 취소·분할 결제였다면 그 사실과 금액을 적어 다시 넣으세요.",
 	});
-	const groups = new Map<string, Row[]>();
+	// 같은 사람: 신분 표기까지 같아야 한다('석사A' ≠ '연구원A'). 다만 같은 글자의 줄에 졸업·입학·신분 변동·'같은 사람'이 적혀 있으면 한 사람으로 본다.
+	const bare = (k: string) => /([A-Z]|\d{1,2})$/.exec(k)?.[1] ?? k;
+	const SAME = /입학|졸업|진학|신분\s*변동|같은\s*사람|동일인/;
+	const byLetter = new Map<string, Row[]>();
 	for (const r of rows) {
 		if ((r.group !== "인건비" && r.group !== "학생인건비") || !r.personKey) continue;
 		const month = monthOf(r);
-		if (!month) continue;
-		const k = `${r.personKey}|${month}`;
-		groups.set(k, [...(groups.get(k) ?? []), r]);
+		if (month) byLetter.set(`${bare(r.personKey)}|${month}`, [...(byLetter.get(`${bare(r.personKey)}|${month}`) ?? []), r]);
+	}
+	const groups = new Map<string, Row[]>();
+	for (const [lk, rs] of byLetter) {
+		const merge = rs.some((r) => SAME.test(r.raw));
+		for (const r of rs) {
+			const k = merge ? lk : `${r.personKey}|${lk.split("|")[1]}`;
+			groups.set(k, [...(groups.get(k) ?? []), r]);
+		}
 	}
 	// 같은 달 같은 연구근접지원인력의 인건비가 직접비·간접비로 나뉘면 안 된다
 	const supp = new Map<string, Row[]>();

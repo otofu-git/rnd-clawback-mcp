@@ -101,9 +101,16 @@ export async function checkUpdates(fetchFn: FetchFn = fetch, now: Date = new Dat
 	return { checkedAt, items, text: toText({ checkedAt, items }) };
 }
 
-// Workers Cache API로 12시간 보관. 실패가 섞인 결과는 보관하지 않는다.
+// Workers Cache API로 12시간 보관. Node(빌더 MCP 컨테이너)처럼 Cache API가 없으면 메모리에 보관. 실패가 섞인 결과는 보관하지 않는다.
+let memo: { at: number; report: UpdateReport } | undefined;
 export async function checkUpdatesCached(fetchFn: FetchFn = fetch): Promise<UpdateReport> {
 	const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+	if (!cache) {
+		if (memo && Date.now() - memo.at < CACHE_SECONDS * 1000) return memo.report;
+		const r = await checkUpdates(fetchFn);
+		if (r.items.every((i) => i.status !== "확인 실패")) memo = { at: Date.now(), report: r };
+		return r;
+	}
 	const key = new Request("https://cache.invalid/rnd-updates-v1");
 	try {
 		const hit = await cache?.match(key);

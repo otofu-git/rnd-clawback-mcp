@@ -108,8 +108,15 @@ export interface CheckResult {
 	cancelled?: string[];
 	/** 금액은 있지만 날짜·비목·결제수단이 하나도 없어 지출로 읽기 어려운 줄(판정하지 않음) */
 	unclear?: string[];
+	/** 질문만 들어왔을 때 질문과 가까운 공식 해석·조문(키워드 검색, 같은 질문이면 같은 결과) */
+	answers?: QuestionHits;
 	/** 줄마다 막히는 금액(줄 전체 또는 부가세분·초과분) */
 	disallowedByRow?: Record<number, number>;
 	/** 판정별 금액: 불인정(막히는 부분) · 확인 필요 · 인정 가능 · 합계. 금액을 못 읽은 줄은 noAmount로 센다 */
 	amounts?: { total: number; disallowed: number; check: number; allowed: number; noAmount: number };
+}
+
+export interface QuestionHits {
+	rulings: { source: string; expect: string; article?: string; basis: string; stale?: boolean; match: number }[];
+	articles: { label: string; title: string; cite: string; excerpt: string; match: number }[];
 }
