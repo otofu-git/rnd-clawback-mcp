@@ -172,7 +172,8 @@ function questionDisplay(questions: string[], a: QuestionHits, cancelledN: numbe
 }
 
 export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise<CheckResult> {
-	const { project, rows, questions, cancelled, unclear } = parseInput(text ?? "");
+	const { project, rows, questions, cancelled, unclear, ruleText } = parseInput(text ?? "");
+	const ruleNote = ruleText.length ? `기관 규정으로 보이는 줄 ${ruleText.length}개는 지출로 판정하지 않았습니다. 아래 설명에서 AI가 이 규정과 지출을 줄마다 대조합니다(참고용, 판정은 고시 기준).` : "";
 	const counts: Record<Verdict, number> = { "불인정": 0, "확인 필요": 0, "인정 가능": 0 };
 	// 질문 줄은 점검하지 않고 따로 보여 준다(설명 담당이 답한다)
 	const uBlock = unclear.length ? ["", "**지출로 읽기 어려운 줄** (날짜·적요·결제수단이 없어 판정하지 않았습니다)", ...unclear.map((u) => `- ${u}`)] : [];
@@ -193,6 +194,7 @@ export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise
 				"한 줄에 한 건씩 날짜·적요·금액·결제수단을 적어 주세요. 과제 종료일과 기관 유형(대학·출연연·영리 등)도 적으면 더 정확합니다.",
 				"영수증 사진이나 CSV·엑셀·PDF를 첨부했다면 아래 설명에서 AI가 첨부를 읽어 옮겨 적은 뒤 같은 규칙으로 점검합니다(옮겨 적기는 틀릴 수 있습니다).",
 				...(cancelled.length ? [`취소·환불 전표로 보이는 ${cancelled.length}줄은 사용이 아니라서 점검하지 않았습니다.`] : []),
+				...(ruleNote ? [ruleNote] : []),
 				...uBlock,
 				...qBlock,
 				"",
@@ -239,13 +241,14 @@ export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise
 	}
 
 	const notes: string[] = [];
+	if (ruleNote) notes.push(ruleNote);
 	if (cancelled.length) notes.push(`취소 전표로 보이는 ${cancelled.length}줄은 점검에서 뺐습니다: ${cancelled.map((c) => { const [base, off] = c.split(" (원거래 "); return `'${base.length > 30 ? base.slice(0, 30) + "…" : base}'${off ? ` (원거래 ${off}` : ""}`; }).join(", ")}. 같은 결제가 다시 승인됐다면 그 줄만 봅니다.`);
 	if (results.some((rr) => !rr.row.date && RELATIVE_DATE.test(rr.row.raw))) notes.push("'어제·지난주·이번달'처럼 오늘을 기준으로 한 날짜는 읽지 않습니다(같은 글이면 언제 넣어도 같은 결과가 나오게 하려는 것). '2026-12-08'처럼 날짜를 적어 다시 넣으세요.");
 	if (!project.endDate) notes.push("과제 종료일이 없어 기간 규칙(제22조 제4항, 제23조 제6항, 제25조 제9항)은 건너뛰었습니다. '과제 종료 2026-12-31'처럼 적어 주세요.");
 	if (!project.orgType) notes.push("기관 유형이 없어 기관별 규칙(부가세·전문가 활용비·인건비 현금 계상·참여율 상한)은 건너뛰었습니다. 대학·출연연·영리 중 하나를 적어 주세요.");
 	const laborRows = results.filter((rr) => ["인건비", "학생인건비", "연구수당"].includes(rr.row.group ?? ""));
 	if (laborRows.length) {
-		notes.push("인건비 줄에 '11월분'·'참여율 50%'·'총 참여율 110%'·'석사과정'·'졸업 2026-08-20'을 적으면 더 많이 점검합니다. 이름 대신 '연구원A'처럼 적어도 같은 사람끼리 묶어 봅니다.");
+		notes.push("인건비 줄에 '11월분'·'참여율 50%'·'총 참여율 110%'·'석사과정'·'졸업 2026-08-20'을 적으면 더 많이 점검합니다. 이름 대신 '석사A'·'연구원B'처럼 적되, 같은 사람은 같은 표기로 적으면 묶어 봅니다.");
 		notes.push("총인건비계상률은 다른 과제·다른 기관 몫까지 합쳐야 해서, 적어 준 숫자와 이 글 안의 줄만으로 봅니다.");
 	}
 	if (results.some((rr) => rr.row.categorySource === "keyword")) notes.push("'적요로 추정'한 비목이 틀리면 '[회의비]'처럼 비목을 적어 다시 넣으세요.");

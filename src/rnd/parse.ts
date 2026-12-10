@@ -140,7 +140,11 @@ function readProject(text: string): { project: Project; cleaned: string } {
 	const lines = text.split(/\r?\n/).filter((l) => l.trim());
 	const head = lines.length > 1 ? lines[0] : text;
 	const orgOf = (s: string) => ORG.find(([re]) => re.test(s))?.[1];
-	project.orgType = orgOf(head) ?? (lines.length > 1 ? orgOf(lines.filter((l) => !new RegExp(`^\\s*${DATE}`).test(l)).join(" ")) : undefined);
+	// 지출 줄(날짜로 시작하거나 금액이 있는 줄)의 거래처 이름('주식회사 ○○', '기업은행')은 우리 기관 유형이 아니다
+	const spendLine = (l: string) => new RegExp(`^\\s*${DATE}`).test(l) || (MONEY.test(l) && parseAmount(l.replace(DATE_RE, " ")) !== undefined);
+	const VENDOR = /(?:주식회사|㈜|\(주\))\s*[가-힣A-Za-z0-9]+|[가-힣A-Za-z0-9]+\s*(?:주식회사|㈜|\(주\))|[가-힣]{1,6}은행/g;
+	const orgOfSpend = (l: string) => orgOf(l.replace(VENDOR, " "));
+	project.orgType = (spendLine(head) ? orgOfSpend(head) : orgOf(head)) ?? (lines.length > 1 ? orgOf(lines.filter((l) => !spendLine(l)).join(" ")) : undefined);
 	if (!project.orgType) delete project.orgType;
 	// 첫 줄이 과제 정보(과제·종료·연구기간·단계·기관)이고 금액이 없으면 지출 건이 아니다 → 지운다
 	const first = cleaned.split(/\r?\n/)[0] ?? "";
@@ -560,8 +564,15 @@ export function normalizeInput(text: string): string {
 }
 
 const CANCELLED = /승인\s*취소|결제\s*취소|취소\s*승인|매출\s*취소|취소\s*전표|(?:^|\s)-\s*\d[\d,]*\s*원/;
-export function parseInput(text: string): { project: Project; rows: Row[]; questions: string[]; cancelled: string[]; unclear: string[] } {
-	const { project, cleaned } = readProject(normalizeInput(text));
+/** 기관 자체규정을 글로 붙여 넣은 줄(날짜 없음): 지출로 판정하지 않고 AI 대조용으로 따로 둔다 */
+const RULE_TEXT = /(?:규정|지침|내규|운영\s*기준|집행\s*기준)\s*[:：]|^\s*[-·•*]?\s*제\s*\d+\s*조(?:의\s*\d+)?\s*[(（]/;
+export function parseInput(text: string): { project: Project; rows: Row[]; questions: string[]; cancelled: string[]; unclear: string[]; ruleText: string[] } {
+	const ruleText: string[] = [];
+	const { project, cleaned: cleaned0 } = readProject(normalizeInput(text));
+	const cleaned = cleaned0.split(/\r?\n/).filter((l) => {
+		if (RULE_TEXT.test(l) && !new RegExp(DATE).test(l) && !shortDate(l)) { ruleText.push(l.trim()); return false; }
+		return true;
+	}).join("\n");
 	const questions: string[] = [];
 	const cancelled: string[] = [];
 	const cancelAt: number[] = []; // 취소 줄 앞에 지출 줄이 몇 개 있었나(원거래는 취소보다 앞에 있다)
@@ -607,5 +618,5 @@ export function parseInput(text: string): { project: Project; rows: Row[]; quest
 		if (weak && (MONEY.test(r.raw) || bareNumber && /\d{3,}/.test(r.raw))) unclear.push(r.raw);
 		return !weak;
 	}).map((r, i) => ({ ...r, no: i + 1 }));
-	return { project, rows, questions, cancelled, unclear };
+	return { project, rows, questions, cancelled, unclear, ruleText };
 }
