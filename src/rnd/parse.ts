@@ -563,7 +563,7 @@ export function normalizeInput(text: string): string {
 	return (text ?? "").replace(/[^\u3131-\u318E]+/g, (part) => part.normalize("NFKC")).replace(/[\dOo][\dOo,.\-]{2,}/g, (t) => ((t.match(/\d/g) ?? []).length >= 2 ? t.replace(/[Oo]/g, "0") : t));
 }
 
-const CANCELLED = /승인\s*취소|결제\s*취소|취소\s*승인|매출\s*취소|취소\s*전표|(?:^|\s)-\s*\d[\d,]*\s*원/;
+export const CANCELLED = /승인\s*취소|결제\s*취소|취소\s*승인|매출\s*취소|취소\s*전표|(?:^|\s)-\s*\d[\d,]*\s*원/;
 /** 기관 자체규정을 글로 붙여 넣은 줄(날짜 없음): 지출로 판정하지 않고 AI 대조용으로 따로 둔다 */
 const RULE_TEXT = /(?:규정|지침|내규|운영\s*기준|집행\s*기준)\s*[:：]|^\s*[-·•*]?\s*제\s*\d+\s*조(?:의\s*\d+)?\s*[(（]/;
 export function parseInput(text: string): { project: Project; rows: Row[]; questions: string[]; cancelled: string[]; unclear: string[]; ruleText: string[] } {

@@ -17,6 +17,7 @@ export { searchRules, formatRules } from "./search.ts";
 export type { RuleHit, RulesResult } from "./search.ts";
 export type { Ruling } from "./precedents.ts";
 export { parseInput, parseAmount } from "./parse.ts";
+export { parseRow } from "./parse.ts";
 export { minusMonths, judgeRow, crossFindings, RULE_LIST, INNOVATION_EFFECTIVE, STUDENT_BASE } from "./rules.ts";
 
 interface ArticleData { title: string; text: string; paragraphs: Record<string, string> }
@@ -26,7 +27,7 @@ export const AGENT_NAME = "연구비 환수 위험 찾기";
 export const RULESET = `${GOSI.notice}(${GOSI.effective} 시행) · 점검 규칙 ${CATEGORY_RULESET}`;
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
-const EXAMPLE = [
+export const EXAMPLE = [
 	"예시(그대로 붙여 넣어 보세요):",
 	"```",
 	"과제 종료 2026-12-31, 대학",
@@ -171,8 +172,15 @@ function questionDisplay(questions: string[], a: QuestionHits, cancelledN: numbe
 	return lines.join("\n");
 }
 
+export type Parsed = ReturnType<typeof parseInput>;
+
 export async function checkExpenses(text: string, opts: CheckOpts = {}): Promise<CheckResult> {
-	const { project, rows, questions, cancelled, unclear, ruleText } = parseInput(text ?? "");
+	return checkParsed(parseInput(text ?? ""), opts);
+}
+
+/** 읽은 결과(과제·행·질문…)를 판정한다. 글을 읽는 쪽(parseInput)과 AI가 정리해 준 구조화 입력(structured.ts)이 같이 쓴다. */
+export async function checkParsed(parsed: Parsed, opts: CheckOpts = {}): Promise<CheckResult> {
+	const { project, rows, questions, cancelled, unclear, ruleText } = parsed;
 	const ruleNote = ruleText.length ? `기관 규정으로 보이는 줄 ${ruleText.length}개는 지출로 판정하지 않았습니다. 아래 설명에서 AI가 이 규정과 지출을 줄마다 대조합니다(참고용, 판정은 고시 기준).` : "";
 	const counts: Record<Verdict, number> = { "불인정": 0, "확인 필요": 0, "인정 가능": 0 };
 	// 질문 줄은 점검하지 않고 따로 보여 준다(설명 담당이 답한다)

@@ -2,9 +2,10 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { checkUpdatesCached } from "./updates.ts";
 import { AGENT_NAME, checkExpenses, citeArticle, formatRules, RULESET, ruleGuide, searchRules } from "./rnd/index.ts";
+import { checkStructured } from "./rnd/structured.ts";
 
 export const SERVER_NAME = "rnd-clawback-check";
-export const SERVER_VERSION = "0.3.3";
+export const SERVER_VERSION = "0.4.0";
 
 const INSTRUCTIONS = [
 	`${AGENT_NAME}: 국가R&D 연구비 지출 내역을 정산 전에 점검해 환수(불인정) 위험을 찾는다.`,
@@ -32,6 +33,25 @@ export function createServer(): McpServer {
 			annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		},
 		async ({ text: t }) => text((await checkExpenses(t)).display),
+	);
+
+	server.registerTool(
+		"check_structured",
+		{
+			title: "정리된 입력 점검",
+			description: [
+				"앞 단계(정리 담당)가 이용자 입력(글·영수증 사진·엑셀)을 읽어 JSON으로 정리한 것을 받아, check_expenses와 같은 규칙으로 판정한다.",
+				"data는 정리 담당이 만든 JSON 글 그대로: {intent(greeting|question|expenses|mixed|other), project{endDate,startDate,orgType}, rows[{date,item,amount,payment,raw}], rule_text[], questions[]}.",
+				"original에는 이용자가 보낸 원문을 그대로 넣는다(근거 구절 검증과, JSON이 깨졌을 때 원문을 직접 읽는 폴백에 쓴다).",
+				"인사·사용법 질문은 안내를, 질문은 코드가 같은 규칙으로 낸 1차 답을, 지출 행은 건별 판정을 돌려준다. 돌려받은 글은 처음부터 '지문'까지 그대로 이용자에게 보여 준다.",
+			].join(" "),
+			inputSchema: z.object({
+				data: z.string().describe("정리 담당이 만든 JSON 글 그대로"),
+				original: z.string().optional().describe("이용자가 보낸 원문 그대로"),
+			}),
+			annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+		},
+		async ({ data, original }) => text((await checkStructured(data, original ?? "")).result.display),
 	);
 
 	server.registerTool(

@@ -1,0 +1,74 @@
+/**
+ * 웹 화면용 짧은 질문 답 — "소주 지출 가능해?" "안녕?"에 코드로 바로 답한다.
+ * 판정 규칙은 새로 만들지 않는다. 질문에서 대상 낱말만 뽑아 지출 한 줄로 가정하고 같은 규칙(judgeRow)에 넣는다.
+ * 날짜·금액·비목을 몰라서 붙는 '확인 필요'는 답에서 뺀다. 순수 함수(시간·난수·네트워크·모델 없음).
+ * 웹 화면(stream.ts)과 구조화 입력(structured.ts, MCP check_structured)이 같이 쓴다. 판정 규칙은 새로 만들지 않는다.
+ */
+import { judgeRow, parseRow, searchRules } from "./index.ts";
+import type { Verdict } from "./index.ts";
+
+export interface QuickFinding { verdict: Verdict; article: string; reason: string; todo?: string; ref?: string }
+export interface QuickRuling { source: string; expect: string; article: string | null; basis: string; match: number }
+export type QuickAnswer =
+	/** 인사·도움말: 쓰는 법을 안내한다. */
+	| { kind: "greeting"; question: string }
+	/** 대상 낱말에 규칙이 걸림(불인정 또는 확인 필요). */
+	| { kind: "verdict"; question: string; topic: string; verdict: Verdict; findings: QuickFinding[]; rulings: QuickRuling[] }
+	/** 대상은 읽었지만 이 점검의 규칙에 걸리는 것이 없음(가능하다는 보장은 아님). */
+	| { kind: "clear"; question: string; topic: string; category: string; rulings: QuickRuling[] }
+	/** 대상을 읽지 못함. 대상 낱말로 찾은 가까운 공식 해석만 붙인다. */
+	| { kind: "none"; question: string; topic: string; rulings: QuickRuling[] };
+
+/** 정보가 없어서 붙는 규칙(날짜·비목·종료일·인적 정보): 질문에는 해당 없다. */
+const MISSING_INFO = new Set(["NO_DATE", "UNCLASSIFIED", "DATE_GUESSED", "NO_END", "LABOR_INFO"]);
+const RANK: Record<Verdict, number> = { "불인정": 0, "확인 필요": 1, "인정 가능": 2 };
+
+/** 질문 꼬리에서 '묻는 말'이 시작되는 곳: '(지출|사용|…)(을) 가능|해도|돼|괜찮|…'. 그 앞이 대상이다. */
+const CUE = /\s*(?:(?:지출|사용|집행|결제|구매|구입|계상|처리|청구|정산|지급)\s*(?:을|를|이|가|은|는|도)?\s*)?(?:해도|하면|해야|가능|불가|될까|되나|되는|되요|돼요|돼|되죠|괜찮|안\s*되|문제|인정|허용|써도|사도|타도|가도|내도|받아도|줘도|먹어도|마셔도|보내도|넣어도|[가-힣]\s*수\s*(?:있|없)|가요|나요|인가요|인지|일까|여부|알려)/;
+
+/** 인사·사용법 질문. 문장 전체가 이것으로 시작할 때만 인사로 본다. */
+const SMALL_TALK = /^(?:안녕|하이|헬로|hello|hi\b|hey\b|ㅎㅇ|반갑|반가워|처음|여보세요|누구|넌\s*뭐|뭐\s*(?:해|하는|할\s*수|도와|야|예요|에요)|무엇을\s*(?:할|도와)|무슨\s*일|도움말|사용법|어떻게\s*(?:써|쓰|사용)|help|고마워|고맙|감사|수고|좋은\s*(?:아침|하루))/i;
+
+const tidy = (s: string) => s.replace(/[?？.!。]+\s*$/g, "").replace(/\s+/g, " ").trim();
+
+export function isSmallTalk(text: string): boolean {
+	const t = tidy(text ?? "");
+	return !!t && t.length <= 30 && !/\d/.test(t) && SMALL_TALK.test(t);
+}
+
+/** '소주지출 가능해?' → '소주', '개인카드 결제해도 돼?' → '개인카드'. 묻는 말이 없으면 문장 전체(물음표만 뗌). */
+export function questionTopic(question: string): string {
+	const q = tidy(question.replace(/\s*\(지출 건으로도 점검\)\s*$/, ""));
+	const m = CUE.exec(q);
+	let t = m && m.index > 0 ? q.slice(0, m.index) : q;
+	t = t.replace(/[,，\s]+$/, "");
+	if (t.length > 2) t = t.replace(/(?:을|를|은|는)$/, "");
+	if (t.length > 3) t = t.replace(/(?:으로|로)$/, "");
+	return t.trim();
+}
+
+const irisSource = (src: string) => src.replace(/^IRIS (\d{4}-\d{2}-\d{2}) /, "IRIS 조문해석 공식 답변(질의 $1) ");
+
+/** 대상 낱말로 찾은 공식 해석(일치율 0.5 미만은 뺀다 — 낱말 하나로 걸린 약한 일치가 위로 올라오지 않게). 질문 문장 전체보다 낱말만 넣을 때 정확하다. */
+function rulingsFor(topic: string, min = 0.5): QuickRuling[] {
+	if (!topic) return [];
+	return searchRules(topic, 2, 0).rulings.filter((h) => h.match >= min).map((h) => ({
+		source: irisSource(h.doc.source ?? ""), expect: h.doc.expect ?? "", article: h.doc.article ?? null, basis: h.doc.basis ?? "", match: Math.round(h.match * 100) / 100,
+	}));
+}
+
+export function quickAnswer(question: string): QuickAnswer {
+	const q = question.replace(/\s*\(지출 건으로도 점검\)\s*$/, "").trim();
+	if (isSmallTalk(q)) return { kind: "greeting", question: q };
+	const topic = questionTopic(q);
+	const row = parseRow(topic, 1, {});
+	const rr = judgeRow(row, {});
+	const findings: QuickFinding[] = rr.findings
+		.filter((f) => f.verdict !== "인정 가능" && !MISSING_INFO.has(f.rule))
+		.sort((a, b) => RANK[a.verdict] - RANK[b.verdict])
+		.map((f) => ({ verdict: f.verdict, article: f.article, reason: f.reason, todo: f.todo, ref: f.ref }));
+	const rulings = rulingsFor(topic);
+	if (findings.length) return { kind: "verdict", question: q, topic, verdict: findings[0].verdict, findings, rulings };
+	if (row.category) return { kind: "clear", question: q, topic, category: row.category, rulings };
+	return { kind: "none", question: q, topic, rulings };
+}
