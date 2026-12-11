@@ -34,6 +34,8 @@ const PAY: [RegExp, Payment][] = [
 	[/계좌\s*이체|이체|송금/, "계좌이체"], [/현금/, "현금"], [/간편\s*결제|카카오\s*페이|네이버\s*페이|토스|삼성\s*페이|페이코|제로\s*페이/, "간편결제"],
 ];
 const payOf = (s: unknown): Payment | undefined => (typeof s === "string" ? PAY.find(([re]) => re.test(s))?.[1] : undefined);
+/** 앞의 지출을 가리키는 말 */
+const DEICTIC = /(?:^|\s)(?:이거|이건|이게|이것|그거|그건|그게|저거|이\s*건|이\s*지출|이\s*내역|위\s*(?:건|지출|내역))/;
 const squash = (s: string) => s.replace(/\s+/g, "");
 const parseAmountOf = (s: string): number | undefined => { const m = /(\d[\d,]*)\s*원/.exec(s); return m ? Number(m[1].replace(/,/g, "")) : undefined; };
 
@@ -172,7 +174,8 @@ export async function checkStructured(data: unknown, original = ""): Promise<Str
 	}
 
 	const result = await checkParsed({ project, rows, questions, cancelled, unclear: [], ruleText });
-	const asks = questions.slice(0, 5).map((q) => quickAnswer(q)).filter((a) => a.kind === "verdict" || a.kind === "clear");
+	// 지출과 함께 온 질문 가운데 앞의 지출을 가리키는 말('이거 회의비로 처리해도 되나요?')은 그 지출의 건별 판정이 곧 답이다 → 따로 1차 답을 붙이지 않는다.
+	const asks = questions.filter((q) => !DEICTIC.test(q)).slice(0, 5).map((q) => quickAnswer(q)).filter((a) => a.kind === "verdict" || a.kind === "clear");
 	const extra: string[] = [];
 	if (asks.length) extra.push("**질문에 대한 1차 답** (낱말만 보고 같은 규칙에 넣은 답입니다)", ...asks.flatMap((a, i) => ["", ...quickBlock(a, i)]), "");
 	if (unverified) extra.push(`- AI가 옮긴 ${unverified}줄은 원문에서 근거 구절을 찾지 못했습니다. 원문과 견주어 보세요.`, "");
