@@ -3,9 +3,10 @@ import { z } from "zod";
 import { checkUpdatesCached } from "./updates.ts";
 import { AGENT_NAME, checkExpenses, citeArticle, formatRules, RULESET, ruleGuide, searchRules } from "./rnd/index.ts";
 import { checkStructured } from "./rnd/structured.ts";
+import { fitDisplay } from "./rnd/fit.ts";
 
 export const SERVER_NAME = "rnd-clawback-check";
-export const SERVER_VERSION = "0.4.0";
+export const SERVER_VERSION = "0.4.1";
 
 const INSTRUCTIONS = [
 	`${AGENT_NAME}: 국가R&D 연구비 지출 내역을 정산 전에 점검해 환수(불인정) 위험을 찾는다.`,
@@ -32,7 +33,7 @@ export function createServer(): McpServer {
 			inputSchema: z.object({ text: z.string().describe("이용자가 준 글 그대로") }),
 			annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		},
-		async ({ text: t }) => text((await checkExpenses(t)).display),
+		async ({ text: t }) => { const r = await checkExpenses(t); return text(fitDisplay(r)); },
 	);
 
 	server.registerTool(
@@ -51,7 +52,7 @@ export function createServer(): McpServer {
 			}),
 			annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		},
-		async ({ data, original }) => text((await checkStructured(data, original ?? "")).result.display),
+		async ({ data, original }) => { const r = (await checkStructured(data, original ?? "")).result; return text(fitDisplay(r)); },
 	);
 
 	server.registerTool(

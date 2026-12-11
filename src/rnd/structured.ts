@@ -131,6 +131,8 @@ export async function checkStructured(data: unknown, original = ""): Promise<Str
 	const cancelAt: number[] = []; // 취소 줄 앞에 지출 줄이 몇 개 있었나(원거래는 취소보다 앞에 있다)
 	let unverified = 0;
 	const rawIn = squash(original);
+	// 사진·PDF 같은 첨부에서 읽은 줄은 글 원문에 없는 게 당연하다 → 글 원문에 금액 표기가 하나도 없으면(첨부 전용 입력) 근거 구절 대조를 하지 않는다
+	const textHasAmounts = /\d[\d,.]*\s*(?:원|만|천|억)|[일이삼사오육칠팔구십백천만억]+\s*원/.test(original);
 	for (const r of Array.isArray(o.rows) ? o.rows : []) {
 		// 취소·환불·음수 금액은 사용이 아니다 → 지출 줄에서 빼고 원거래와 짝지어 함께 뺀다(글을 읽는 쪽 parseInput과 같은 처리)
 		if (r && typeof r === "object") {
@@ -141,7 +143,7 @@ export async function checkStructured(data: unknown, original = ""): Promise<Str
 		const made = toRow(r, rows.length + 1, project);
 		if (!made) continue;
 		rows.push(made.row);
-		if (typeof r === "object" && r?.raw && rawIn && !rawIn.includes(squash(String(r.raw)))) unverified++;
+		if (typeof r === "object" && r?.raw && rawIn && textHasAmounts && !rawIn.includes(squash(String(r.raw)))) unverified++;
 	}
 	const words = (t: string) => new Set((t.match(/[가-힣A-Za-z]{2,}/g) ?? []).filter((w) => !/^(?:승인|취소|승인취소|연구비카드|법인카드|개인카드|일시불|원|결제|환불|부분환불)$/.test(w)));
 	for (let k = 0; k < cancelled.length; k++) {
