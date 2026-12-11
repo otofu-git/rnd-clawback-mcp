@@ -745,7 +745,7 @@ export const RULE_WEIGHT: Record<string, number> = {
 	RATE_SINGLE: 80, RATE_OVER: 80, RATE_SUM: 80, STUDENT_TOTAL: 80, LABOR_SALARY_CAP: 75, LABOR_CASH: 75, LABOR_PROFIT_CASH: 75, LABOR_SUPPORT: 75, SUPPORT_SPLIT: 75, INSURANCE_SOURCE: 70,
 	LABOR_UNREGISTERED: 70, LABOR_MONTH: 70, STUDENT_GRAD: 70, STUDENT_STATUS: 70, STUDENT_ORG: 60, STUDENT_MIN: 60, STUDENT_MIN10: 60, STUDENT_INSURANCE: 60,
 	ALLOWANCE_70: 65, ALLOWANCE_20: 60, ALLOWANCE_REGULAR: 65, ALLOWANCE_CARRY: 60, ALLOWANCE_UP: 60, ALLOWANCE_SOLE: 55,
-	ALCOHOL: 60, VAT: 55, INTERNAL_TX: 55, UNRELATED: 55, TUITION: 55, STIPEND: 55, TRAINING_REFUND: 55, FOREIGN_INVITE: 55, EXPERT_INTERNAL: 55,
+	ALCOHOL: 60, PERSONAL: 58, VAT: 55, INTERNAL_TX: 55, UNRELATED: 55, TUITION: 55, STIPEND: 55, TRAINING_REFUND: 55, FOREIGN_INVITE: 55, EXPERT_INTERNAL: 55,
 	TRIP_DAY_MEAL: 50, TRIP_MEAL: 50, MEETING_MEAL: 50, WEEKDAY_LUNCH: 50, OVERTIME_MEAL: 45, TRIP_NONPARTICIPANT: 45, TRIP_DOCS: 45, TRAVEL_RULE: 45, DISPATCH: 45,
 	SW_DEADLINE: 45, SW_TERM: 45, EQUIP_DEADLINE: 45, EQUIP_LARGE: 45, EQUIP_INTERNAL_LABOR: 45, PERIOD: 45, PERIOD_SPAN: 45, BEFORE_START: 45,
 	INNOV_300: 40, INNOV_50: 40, INNOV_EXPERT: 40, INNOV_NOT_YET: 40, INNOV_OVERSEAS: 40, INNOV_PAY: 40, INNOV_PILOT: 40, INNOV_PROFIT: 40,
@@ -988,6 +988,13 @@ const rules: Rule[] = [
 		todo: "학생연구자에게 주는 돈이면 학생인건비(연구참여확약)로 지급해야 합니다.",
 	} : undefined,
 
+	// 제21조 제1항: 과제 수행과 상관없는 개인·사적 비용(담배·경조사비·벌과금·자녀 비용·안마)
+	(r) => !isLabor(r) && /담배|조의금|부의금|축의금|경조사|경조비|과태료|범칙금|벌금|주차\s*위반|속도\s*위반|자녀|안마|마사지|미용실|네일|헬스장/.test(r.pos) ? {
+		rule: "PERSONAL", verdict: "불인정", article: "제21조 제1항",
+		reason: "직접비는 해당 연구개발과제 수행에 필요한 금액만 계상할 수 있습니다. 담배·경조사비·과태료 같은 벌과금·자녀 관련 비용·안마 같은 개인·사적 비용은 연구개발과제 수행에 필요한 비용이 아닙니다.",
+		todo: "연구개발과 직접 관련이 있는 비용이라면 그 관련성을 적어 다시 넣으세요. 개인 비용이면 자체재원으로 처리하세요.",
+	} : undefined,
+
 	// 제21조 제4항 제2호: 주류 등 유흥성 비용
 	(r) => r.alcohol ? {
 		rule: "ALCOHOL", verdict: "불인정", article: "제21조 제4항 제2호",
@@ -1017,6 +1024,13 @@ const rules: Rule[] = [
 			todo: "공급가액만 연구개발비로 쓰세요. 면세 사업이거나 환급 대상이 아니면 그 사실을 적어 다시 넣으세요.",
 		};
 	},
+
+	// 제22조 제5항: 법인 명의 카드는 '연구비카드를 발급받기 전'에 쓴 것만 연구비카드로 본다 → 발급 전 결제인지 확인
+	(r) => r.payment === "법인카드" && !r.indirect ? {
+		rule: "PAYMENT", verdict: "확인 필요", article: "제22조 제5항",
+		reason: "직접비는 연구비카드나 계좌이체로 써야 합니다. 법인 명의 카드는 '연구비카드를 발급받기 전'에 쓴 것만 연구비카드를 쓴 것으로 봅니다.",
+		todo: "이 결제가 연구비카드 발급 전인지 확인하세요. 발급 뒤라면 연구비카드나 계좌이체로 썼어야 하므로 증빙과 사유를 갖춰 전문기관에 확인하세요.",
+	} : undefined,
 
 	// 제22조 제5항: 연구비카드·계좌이체만(직접비). 출장비 개인카드는 기관 자체규정이 있으면 예외로 인정된다.
 	(r) => {
@@ -1132,9 +1146,15 @@ const rules: Rule[] = [
 				ref: "IRIS 조문해석 공식 답변(질의 2024-10-14) '소프트웨어 연구개발기간을 초과한 사용 금액' · 2025-05-26 '연구활동비 사용기준 - 소프트웨어 활용비'",
 			};
 		}
+		if (!r.contractDate) return {
+			rule: "SW_DEADLINE", verdict: "확인 필요", article: cloud ? "제25조 제11항(제9항 준용)" : "제25조 제9항 제3호",
+			reason: `${cloud ? "정액제 클라우드" : "소프트웨어"} 사용계약은 과제 종료일 2개월 전(${limit})까지 체결해야 합니다. 계약일이 적혀 있지 않습니다. 지출일 ${basis}만 보면 기한을 넘었지만, 그 전에 맺은 계약의 사용료를 이번에 낸 것이라면 기한 안일 수 있습니다.`,
+			todo: `계약서에서 계약 날짜를 확인해 '계약 날짜'를 적어 다시 넣으세요. 계약일이 ${limit} 이전이면 인정 가능하고, 그 뒤면 불인정입니다. 단계로 나뉜 과제는 그 단계의 종료일이 기준이고, 법 제4조 사업이거나 재난 등으로 인정받은 경우는 기한이 다릅니다(제9항 제1·2호).`,
+			ref: "IRIS 조문해석 공식 답변(질의 2025-06-24) '소프트웨어 사용계약기간 … 단계로 구분된 경우 연구개발기간 기준'",
+		};
 		return {
 			rule: "SW_DEADLINE", verdict: "불인정", article: cloud ? "제25조 제11항(제9항 준용)" : "제25조 제9항 제3호",
-			reason: `${cloud ? "정액제 클라우드" : "소프트웨어"} 사용계약은 과제 종료일 2개월 전(${limit})까지 체결해야 합니다. ${r.contractDate ? "계약일" : "계약일이 없어 지출일"} ${basis}로 늦습니다.`,
+			reason: `${cloud ? "정액제 클라우드" : "소프트웨어"} 사용계약은 과제 종료일 2개월 전(${limit})까지 체결해야 합니다. 계약일 ${basis}로 늦습니다.`,
 			todo: `계약을 더 일찍 했다면 '계약 날짜'를 적어 다시 넣으세요. 단계로 나뉜 과제는 그 단계의 종료일이 기준입니다. 법 제4조 사업이거나 재난 등으로 인정받은 경우는 기한이 다릅니다(제9항 제1·2호).`,
 			ref: "IRIS 조문해석 공식 답변(질의 2025-06-24) '소프트웨어 사용계약기간 … 단계로 구분된 경우 연구개발기간 기준'",
 		};
@@ -1713,7 +1733,8 @@ export function judgeRow(r: Row, p: Project, extra: Finding[] = []): RowResult {
 export const RULE_LIST = [
 	"주류·유흥성 비용(제21조 제4항 제2호)",
 	"영리기관의 환급 가능 부가세(제21조 제4항 제1호)",
-	"연구비카드·계좌이체 원칙(제22조 제5항)",
+	"연구비카드·계좌이체 원칙, 법인카드는 연구비카드 발급 전만(제22조 제5항)",
+	"개인·사적 비용(담배·경조사비·벌과금·자녀 비용·안마): 과제 수행에 필요한 금액만(제21조 제1항)",
 	"종료일 뒤 지출과 예외(제22조 제4항), 시작일 전 지출(제71조)",
 	"소프트웨어·정액 클라우드 계약 기한: 종료 2개월 전(제25조 제9·11항)",
 	"장비 구입·설치 기한: 종료 2개월 전(제23조 제6항), 3천만·1억 원 이상 장비(제23조·제73조)",

@@ -200,7 +200,7 @@ export async function checkParsed(parsed: Parsed, opts: CheckOpts = {}): Promise
 			display: [
 				`[${AGENT_NAME}] ${unclear.length ? "지출로 읽을 수 있는 줄이 없습니다." : questions.length ? "점검할 지출 내역이 없습니다(질문만 있습니다)." : "지출 내역을 찾지 못했습니다."}`,
 				"한 줄에 한 건씩 날짜·적요·금액·결제수단을 적어 주세요. 과제 종료일과 기관 유형(대학·출연연·영리 등)도 적으면 더 정확합니다.",
-				"영수증 사진이나 CSV·엑셀·PDF를 첨부했다면 아래 설명에서 AI가 첨부를 읽어 옮겨 적은 뒤 같은 규칙으로 점검합니다(옮겨 적기는 틀릴 수 있습니다).",
+				"영수증 사진이나 CSV·엑셀·PDF를 첨부했는데 이 안내가 나왔다면 첨부에서 지출 줄을 읽지 못한 것입니다. 첨부 내용을 한 줄에 한 건씩 글로 옮겨 적어 다시 넣어 주세요.",
 				...(cancelled.length ? [`취소·환불 전표로 보이는 ${cancelled.length}줄은 사용이 아니라서 점검하지 않았습니다.`] : []),
 				...(ruleNote ? [ruleNote] : []),
 				...uBlock,

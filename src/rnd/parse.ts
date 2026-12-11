@@ -12,7 +12,7 @@ const EXPLICIT = categoriesJson.explicit as Record<string, string>;
 export const CATEGORY_RULESET = categoriesJson.rulesetVersion;
 
 // 2026-11-20 · 2026.11.20 · 2026/11/20 · 2026년 11월 20일 (요일 괄호는 무시)
-const DATE = String.raw`(20\d{2})[ \t]*(?:[-./]|년)[ \t]*(\d{1,2})[ \t]*(?:[-./]|월)[ \t]*(\d{1,2})[ \t]*일?\.?(?:[ \t]*\([월화수목금토일]\))?`; // 줄바꿈은 먹지 않는다
+const DATE = String.raw`(20\d{2})[ \t]*(?:[-./]|년)[ \t]*(\d{1,2})[ \t]*(?:[-./]|월)[ \t]*(\d{1,2})(?:[ \t]*일(?!요일))?\.?(?:[ \t]*\([월화수목금토일]\))?`; // 줄바꿈은 먹지 않는다(일요일의 일은 요일이지 날짜 뒤 '일'이 아니다)
 const DATE_RE = new RegExp(DATE, "g");
 
 function iso(y: string, m: string, d: string): string | undefined {
@@ -428,7 +428,29 @@ export function positive(raw: string): string {
 }
 const ALCOHOL_EXCEPT = /맥주\s*효모|무알코올|논알코올|양주\s*(?:시|군|역|캠퍼스|지역)|소주제|와인\s*(?:색|빛|레드)|나이트\s*(?:비전|모드|스코프|쉬프트|시프트)|클럽\s*(?:하우스|활동|운영)|비주류/g;
 
-export function parseRow(raw: string, no: number, project: Project = {}): Row {
+/** 영문 적요(software subscription·beer·lunch …)를 한국어 낱말로 옮겨 규칙이 읽게 한다(자주 쓰는 낱말만). 한글이 섞여 있어도 영어 낱말만 바꾼다. */
+const EN_GLOSS: [RegExp, string][] = [
+	[/\bresearch\s*(?:fund\s*)?card\b/gi, "연구비카드"], [/\b(?:corporate|company|business)\s*card\b/gi, "법인카드"], [/\bpersonal\s*card\b/gi, "개인카드"],
+	[/\bbank\s*transfer\b|\bwire\s*transfer\b/gi, "계좌이체"], [/\bcash\b/gi, "현금"],
+	[/\b(?:project\s*)?members?\s*only\b/gi, "참여연구자만"],
+	[/\bsoftware\b/gi, "소프트웨어"], [/\bsubscription\b/gi, "구독"], [/\blicen[cs]e\b/gi, "라이선스"],
+	[/\bmeeting\b/gi, "회의"], [/\blunch\b/gi, "점심 식대"], [/\bdinner\b/gi, "저녁 식대"], [/\bmeals?\b/gi, "식대"],
+	[/\bbeer\b/gi, "맥주"], [/\bwine\b/gi, "와인"], [/\bsoju\b/gi, "소주"], [/\bwhisk(?:e)?y\b/gi, "양주"], [/\balcohol\b|\bliquor\b/gi, "주류"],
+	[/\breagents?\b|\bchemicals?\b/gi, "시약"], [/\bequipment\b/gi, "장비"], [/\blaptop\b/gi, "노트북"],
+	[/\bairfare\b|\bairline\s*ticket\b|\bflight\b/gi, "항공권"], [/\bhotel\b|\baccommodation\b/gi, "숙박"], [/\btaxi\b/gi, "택시"],
+	[/\bbusiness\s*trip\b/gi, "출장"], [/\bpublication\s*fee\b/gi, "논문게재료"], [/\bsalary\b/gi, "인건비"],
+	[/\bproject\s*end(?:\s*date)?\b/gi, "과제 종료"], [/\buniversity\b/gi, "대학"],
+	[/\bKRW\b/g, "원"],
+];
+export function glossEnglish(s: string): string {
+	if (!/[A-Za-z]{3}/.test(s)) return s;
+	let t = s;
+	for (const [re, ko] of EN_GLOSS) t = t.replace(re, ko);
+	return t;
+}
+
+export function parseRow(raw0: string, no: number, project: Project = {}): Row {
+	const raw = glossEnglish(raw0);
 	const pos = positive(raw);
 	const term = TERM.exec(raw);
 	const contract = new RegExp(String.raw`(?:계약|내부\s*결재|결재|발주)(?:일)?\s*[:：]?\s*${DATE}`).exec(raw);
@@ -560,7 +582,7 @@ export function parseRow(raw: string, no: number, project: Project = {}): Row {
 /** 입력 정리: 전각 문자 → 보통 문자(NFKC), 숫자 사이의 O → 0 */
 export function normalizeInput(text: string): string {
 	// 한글 호환 자모(ㅋㅋ·ㅠㅠ)는 NFKC가 조합용 자모로 바꿔 글자가 깨져 보이므로 그대로 둔다
-	return (text ?? "").replace(/[^\u3131-\u318E]+/g, (part) => part.normalize("NFKC")).replace(/[\dOo][\dOo,.\-]{2,}/g, (t) => ((t.match(/\d/g) ?? []).length >= 2 ? t.replace(/[Oo]/g, "0") : t));
+	return glossEnglish(text ?? "").replace(/[^\u3131-\u318E]+/g, (part) => part.normalize("NFKC")).replace(/[\dOo][\dOo,.\-]{2,}/g, (t) => ((t.match(/\d/g) ?? []).length >= 2 ? t.replace(/[Oo]/g, "0") : t));
 }
 
 export const CANCELLED = /승인\s*취소|결제\s*취소|취소\s*승인|매출\s*취소|취소\s*전표|(?:^|\s)-\s*\d[\d,]*\s*원/;

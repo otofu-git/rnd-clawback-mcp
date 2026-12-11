@@ -6,7 +6,7 @@ import { checkStructured } from "./rnd/structured.ts";
 import { fitDisplay } from "./rnd/fit.ts";
 
 export const SERVER_NAME = "rnd-clawback-check";
-export const SERVER_VERSION = "0.4.1";
+export const SERVER_VERSION = "0.4.2";
 
 const INSTRUCTIONS = [
 	`${AGENT_NAME}: 국가R&D 연구비 지출 내역을 정산 전에 점검해 환수(불인정) 위험을 찾는다.`,

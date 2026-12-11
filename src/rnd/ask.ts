@@ -57,10 +57,30 @@ function rulingsFor(topic: string, min = 0.5): QuickRuling[] {
 	}));
 }
 
+/** 질문에서 대상 낱말이 낱말 사전에 없는 말('술')이면 사전에 있는 말로 바꾼다. 기술·학술처럼 다른 낱말 안의 '술'은 건드리지 않는다. */
+const TOPIC_SYNONYM: [RegExp, string][] = [[/(?<![가-힣])술(?=$|\s|을|은|이|도|값|자리|집)/g, "주류"]];
+
+/** 날짜·금액 없이 말만으로 답이 정해지는 질문(종료일 뒤 지출, 회식). 판정 규칙에 새 조항을 만들지 않고 같은 조항의 원칙을 1차 답으로 낸다. */
+const SPECIAL: [RegExp, QuickFinding][] = [
+	[/종료(?:일)?\s*(?:이?\s*)?(?:지나|넘어|넘겨|뒤|후|이후)|(?:연구)?(?:개발)?\s*기간\s*(?:이\s*)?(?:끝|종료|지난|지나)/, {
+		verdict: "불인정", article: "제22조 제4항",
+		reason: "연구개발비는 연구개발기간 종료일 이전에 사용해야 합니다. 보고서 발간·정산 수수료·공공요금·연구수당 등 일부 비용과, 종료일 이전에 지출원인행위(계약·발주)를 한 금액은 사용실적 보고일까지 쓸 수 있는 예외가 있습니다.",
+		todo: "종료일 이전에 계약이나 발주를 마쳤는지, 예외 비용에 해당하는지 확인하세요. 지출 내역을 넣으면 건마다 판정합니다.",
+	}],
+	[/회식|뒤풀이|팀\s*저녁|팀\s*식사/, {
+		verdict: "확인 필요", article: "제25조 제4항",
+		reason: "회식(친목 식사)은 연구개발과제와 관련된 회의에 딸린 식사로 볼 수 있을 때에만 회의비로 쓸 수 있습니다. 과제 참여연구자끼리만 모인 식사는 인정되지 않고, 술이 곁들여지면 그 식비 전액이 불인정입니다(제21조 제4항 제2호).",
+		todo: "회의였다면 회의 목적·참석자(외부 참석자 포함 여부)를 적어 지출 내역으로 넣으세요.",
+	}],
+];
+
 export function quickAnswer(question: string): QuickAnswer {
 	const q = question.replace(/\s*\(지출 건으로도 점검\)\s*$/, "").trim();
 	if (isSmallTalk(q)) return { kind: "greeting", question: q };
-	const topic = questionTopic(q);
+	let topic = questionTopic(q);
+	for (const [re, to] of TOPIC_SYNONYM) topic = topic.replace(re, to);
+	const sp = SPECIAL.find(([re]) => re.test(q));
+	if (sp && !/주류|술|맥주|소주|와인/.test(topic)) return { kind: "verdict", question: q, topic, verdict: sp[1].verdict, findings: [sp[1]], rulings: rulingsFor(topic) };
 	const row = parseRow(topic, 1, {});
 	const rr = judgeRow(row, {});
 	const findings: QuickFinding[] = rr.findings
