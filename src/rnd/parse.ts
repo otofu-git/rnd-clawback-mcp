@@ -12,7 +12,7 @@ const EXPLICIT = categoriesJson.explicit as Record<string, string>;
 export const CATEGORY_RULESET = categoriesJson.rulesetVersion;
 
 // 2026-11-20 · 2026.11.20 · 2026/11/20 · 2026년 11월 20일 (요일 괄호는 무시)
-const DATE = String.raw`(20\d{2})[ \t]*(?:[-./]|년)[ \t]*(\d{1,2})[ \t]*(?:[-./]|월)[ \t]*(\d{1,2})(?:[ \t]*일(?!요일))?\.?(?:[ \t]*\([월화수목금토일]\))?`; // 줄바꿈은 먹지 않는다(일요일의 일은 요일이지 날짜 뒤 '일'이 아니다)
+const DATE = String.raw`(20\d{2})[ \t]*(?:[-./]|년)[ \t]*(\d{1,2})[ \t]*(?:[-./]|월)[ \t]*(\d{1,2})(?:일(?!요일)|[ \t]+일(?![가-힣]))?\.?(?:[ \t]*\([월화수목금토일]\))?`; // 줄바꿈은 먹지 않는다(일요일의 일은 요일이지 날짜 뒤 '일'이 아니다)
 const DATE_RE = new RegExp(DATE, "g");
 
 function iso(y: string, m: string, d: string): string | undefined {
@@ -226,7 +226,7 @@ function blocksToLines(text: string): string[] | null {
 }
 
 /** 한 줄 안의 날짜(계약·설치·입금·확약·사망 날짜, 'A ~ B' 기간 등)는 새 건의 시작이 아니다. */
-const NO_SPLIT_BEFORE = /(?:계약|설치|납품|검수|구입|구매|시작|종료|졸업|입학|입금|확약|변경|승인|완료|출발|도착|등록|작성일|발행|사망|자퇴|휴학|복학|수료|채용|입사|퇴사|퇴직|결재|발주|신청|기간|일자|부터|이후|이전)(?:일|완료|\s*예정일?)?\s*[:：]?\s*$|[,(~∼:：]\s*$/;
+const NO_SPLIT_BEFORE = /(?:계약\s*체결|계약|설치|납품|검수|구입|구매|시작|종료|졸업|입학|입금|확약|변경|승인|완료|출발|도착|등록|작성일|발행|사망|자퇴|휴학|복학|수료|채용|입사|퇴사|퇴직|결재|발주|신청|기간|일자|부터|이후|이전)(?:일\s*(?:은|는)?|완료|\s*예정일?|\s*(?:날짜|일자))?\s*[:：]?\s*$|[,(~∼:：]\s*$/;
 const NO_SPLIT_AFTER = /^\s*(?:~|∼|부터|까지|사망|자퇴|휴학|입학|졸업|수료|입금|완료|이후|이전|에\s|에$|에,|로\s|으로|\)|사이)/;
 
 /** 말하듯 쓴 문단("10월 15일에 시약 35만원 …, 11월 20일 회식 12만원 …")을 건마다 자른다. 금액이 둘 이상일 때만. */
@@ -426,16 +426,18 @@ export function positive(raw: string): string {
 		.replace(/(?:[가-힣A-Za-z0-9]+\s+)?[가-힣]+지\s*(?:않음|않았|않는|않습니다|않고|않아)/g, " ")
 		.replace(/[가-힣A-Za-z0-9·]+\s*(?:은|는|이|가)?\s*(?:아님|아닌\s*것|아니고|아니며|아니에요|아닙니다|없음|없고|없으며|없이|없었|없습니다|안\s*함|안\s*했|X(?![A-Za-z]))/g, " ");
 }
+/** 유흥성 낱말(제21조 제4항 제2호): 앞이 한글이면 다른 낱말의 일부로 보고, 연구 대상·상호로 쓰인 골프 스윙·그린피스·카지노 호텔은 뺀다 */
+const LEISURE = /(?<![가-힣])(?:골프장|골프\s*(?:라운딩|라운드|접대|회원권|연습장|채|연습)|그린피(?!스)|카지노(?!\s*호텔))/;
 const ALCOHOL_EXCEPT = /맥주\s*효모|무알코올|논알코올|양주\s*(?:시|군|역|캠퍼스|지역)|소주제|와인\s*(?:색|빛|레드)|나이트\s*(?:비전|모드|스코프|쉬프트|시프트)|클럽\s*(?:하우스|활동|운영)|비주류/g;
 
 /** 영문 적요(software subscription·beer·lunch …)를 한국어 낱말로 옮겨 규칙이 읽게 한다(자주 쓰는 낱말만). 한글이 섞여 있어도 영어 낱말만 바꾼다. */
 const EN_GLOSS: [RegExp, string][] = [
-	[/\bresearch\s*(?:fund\s*)?card\b/gi, "연구비카드"], [/\b(?:corporate|company|business)\s*card\b/gi, "법인카드"], [/\bpersonal\s*card\b/gi, "개인카드"],
-	[/\bbank\s*transfer\b|\bwire\s*transfer\b/gi, "계좌이체"], [/\bcash\b/gi, "현금"],
+	[/\bresearch\s*(?:fund\s*)?card\b/gi, "연구비카드"], [/\b(?:corporate|company)\s*card\b/gi, "법인카드"], [/\bpersonal\s*card\b/gi, "개인카드"],
+	[/\bbank\s*transfer\b|\bwire\s*transfer\b/gi, "계좌이체"], [/\bcash\b(?!\s*flow)/gi, "현금"],
 	[/\b(?:project\s*)?members?\s*only\b/gi, "참여연구자만"],
 	[/\bsoftware\b/gi, "소프트웨어"], [/\bsubscription\b/gi, "구독"], [/\blicen[cs]e\b/gi, "라이선스"],
-	[/\bmeeting\b/gi, "회의"], [/\blunch\b/gi, "점심 식대"], [/\bdinner\b/gi, "저녁 식대"], [/\bmeals?\b/gi, "식대"],
-	[/\bbeer\b/gi, "맥주"], [/\bwine\b/gi, "와인"], [/\bsoju\b/gi, "소주"], [/\bwhisk(?:e)?y\b/gi, "양주"], [/\balcohol\b|\bliquor\b/gi, "주류"],
+	[/\bmeeting(?=\s+(?:lunch|dinner|meals?)\b)/gi, "회의"], [/\blunch\b/gi, "점심 식대"], [/\bdinner\b/gi, "저녁 식대"], [/\bmeals?\b/gi, "식대"],
+	[/\bbeer\b(?![-\s]*lambert)/gi, "맥주"], [/\bwine\b(?!\s*quality)/gi, "와인"], [/\bsoju\b/gi, "소주"], [/\bwhisk(?:e)?y\b/gi, "양주"],
 	[/\breagents?\b|\bchemicals?\b/gi, "시약"], [/\bequipment\b/gi, "장비"], [/\blaptop\b/gi, "노트북"],
 	[/\bairfare\b|\bairline\s*ticket\b|\bflight\b/gi, "항공권"], [/\bhotel\b|\baccommodation\b/gi, "숙박"], [/\btaxi\b/gi, "택시"],
 	[/\bbusiness\s*trip\b/gi, "출장"], [/\bpublication\s*fee\b/gi, "논문게재료"], [/\bsalary\b/gi, "인건비"],
@@ -453,7 +455,7 @@ export function parseRow(raw0: string, no: number, project: Project = {}): Row {
 	const raw = glossEnglish(raw0);
 	const pos = positive(raw);
 	const term = TERM.exec(raw);
-	const contract = new RegExp(String.raw`(?:계약|내부\s*결재|결재|발주)(?:일)?\s*[:：]?\s*${DATE}`).exec(raw);
+	const contract = new RegExp(String.raw`(?:계약(?:\s*체결)?(?:\s*(?:날짜|일자))?|내부\s*결재|결재|발주)(?:일)?\s*(?:은|는)?\s*[:：]?\s*${DATE}`).exec(raw);
 	const install = new RegExp(String.raw`(?:설치|납품|검수|구입)(?:일|\s*완료)?\s*[:：]?\s*${DATE}`).exec(raw);
 	const action = new RegExp(String.raw`(?:등록|용역\s*완료|제공\s*완료|완료)\s*[:：]?\s*${DATE}|${DATE}\s*(?:에\s*)?완료`).exec(raw);
 	const invoice = new RegExp(String.raw`세금\s*계산서\s*(?:작성일|발행일)?\s*[:：]?\s*${DATE}`).exec(raw);
@@ -547,7 +549,7 @@ export function parseRow(raw0: string, no: number, project: Project = {}): Row {
 		mealTime, isMeal,
 		viaInnovation: /연구\s*혁신비/.test(pos),
 		recipientInternal,
-		alcohol: ALCOHOL.some((k) => pos.replace(ALCOHOL_EXCEPT, " ").includes(k)),
+		alcohol: ALCOHOL.some((k) => pos.replace(ALCOHOL_EXCEPT, " ").includes(k)) || LEISURE.test(pos),
 		weekday: date ? weekdayOf(date) : undefined,
 		indirect: /간접비/.test(raw),
 		sharedTotal: share ? (ctx.sharedTotal ?? ctx.sharedTotal2) : totalIsAmount ? undefined : ctx.totalCost,

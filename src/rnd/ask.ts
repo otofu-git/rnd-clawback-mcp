@@ -74,12 +74,25 @@ const SPECIAL: [RegExp, QuickFinding][] = [
 	}],
 ];
 
+const BEFORE_END = /종료(?:일)?\s*(?:\d+\s*개월\s*)?(?:이?\s*)?(?:전|이전)|기간\s*(?:이\s*)?(?:끝나기|종료되기)\s*전/;
+const AFTER_EXCEPT = /논문\s*게재료|게재료|저술|출판|보고서|발간|정산\s*수수료|공공요금|제세공과금|연구수당/;
+const AFTER_EXCEPT_FINDING: QuickFinding = {
+	verdict: "확인 필요", article: "제22조 제4항",
+	reason: "보고서 발간·평가 관련 비용·정산 수수료·공공요금·제세공과금과 연구수당은 연구개발기간이 끝난 뒤에도 사용실적 보고일까지 쓸 수 있습니다. 논문게재료·저술출판비용은 중앙행정기관의 장이 인정하면 종료일부터 2년 뒤까지 쓸 수 있습니다(제22조 제4항 제1·2·4호).",
+	todo: "어느 예외에 해당하는지, 전문기관이 인정했는지 확인하세요. 지출 내역을 넣으면 건마다 판정합니다.",
+};
+
 export function quickAnswer(question: string): QuickAnswer {
 	const q = question.replace(/\s*\(지출 건으로도 점검\)\s*$/, "").trim();
 	if (isSmallTalk(q)) return { kind: "greeting", question: q };
 	let topic = questionTopic(q);
 	for (const [re, to] of TOPIC_SYNONYM) topic = topic.replace(re, to);
-	const sp = SPECIAL.find(([re]) => re.test(q));
+	let sp = SPECIAL.find(([re]) => re.test(q));
+	// 종료일 '전'·'2개월 전까지' 질문은 종료 뒤 안내가 아니다. 종료 뒤에도 쓸 수 있는 예외 비용(제22조 제4항 제1·2·4호)은 '불인정' 대신 '확인 필요'로 예외를 알린다.
+	if (sp && sp[1].article === "제22조 제4항") {
+		if (BEFORE_END.test(q)) sp = undefined;
+		else if (AFTER_EXCEPT.test(q)) sp = [sp[0], AFTER_EXCEPT_FINDING];
+	}
 	if (sp && !/주류|술|맥주|소주|와인/.test(topic)) return { kind: "verdict", question: q, topic, verdict: sp[1].verdict, findings: [sp[1]], rulings: rulingsFor(topic) };
 	const row = parseRow(topic, 1, {});
 	const rr = judgeRow(row, {});
